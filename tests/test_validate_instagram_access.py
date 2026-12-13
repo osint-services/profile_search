@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import importlib.util
 import json
 import sys
@@ -23,6 +25,10 @@ BUSINESS = "acme.coffee"
 PERSONAL = "jane.personal"
 
 
+def proof_for(token):
+    return hmac.new(SECRET.encode(), token.encode(), hashlib.sha256).hexdigest()
+
+
 def graph_handler(*, served_version="v23.0", personal_code=110, personal_subcode=2207013,
                   header_auth=True, require_proof=False):
     seen = []
@@ -41,6 +47,9 @@ def graph_handler(*, served_version="v23.0", personal_code=110, personal_subcode
         if require_proof and "appsecret_proof" not in params:
             return httpx.Response(400, json={"error": {"code": 100, "type": "GraphMethodException",
                                                        "message": "API calls from the server require an appsecret_proof"}}, headers=headers)
+        if "appsecret_proof" in params and params["appsecret_proof"] != proof_for(token):
+            return httpx.Response(400, json={"error": {"code": 100, "type": "GraphMethodException",
+                                                       "message": "Invalid appsecret_proof provided in the API argument"}}, headers=headers)
         fields = params["fields"]
         if fields == "id,username":
             return httpx.Response(200, json={"id": ACCOUNT, "username": "my.business"}, headers=headers)
@@ -130,13 +139,28 @@ def test_a_required_appsecret_proof_is_reported(tmp_path, monkeypatch):
     handler, seen = graph_handler(require_proof=True)
     code, report = run(handler, tmp_path)
     proof = next(check for check in report["checks"] if check["name"] == "appsecret_proof")
-    assert proof["status"] == "fail"
+    assert proof["status"] == "info"
     assert "requires appsecret_proof" in proof["detail"]
-    # The adapter does not send a proof yet, so its lookup fails too.
-    assert statuses(report)["adapter lookup"] == "fail"
-    assert code == 1
+    assert proof["data"] == {"with_proof": 200, "without_proof": 400}
+    # The adapter sends the proof when INSTAGRAM_APP_SECRET is set.
+    assert statuses(report)["adapter lookup"] == "pass"
+    assert code == 0
     assert SECRET not in json.dumps(report)
     assert all(SECRET not in str(request.url) for request in seen)
+
+
+def test_a_wrong_app_secret_fails(tmp_path, monkeypatch):
+    monkeypatch.setenv("INSTAGRAM_ACCESS_TOKEN", TOKEN)
+    monkeypatch.setenv("INSTAGRAM_BUSINESS_ACCOUNT_ID", ACCOUNT)
+    monkeypatch.setenv("INSTAGRAM_APP_SECRET", "not-the-app-secret")
+    handler, _ = graph_handler(require_proof=True)
+    code, report = run(handler, tmp_path)
+    assert code == 1
+    # Every call carries the wrong proof, so the first check fails and names the fix.
+    own = report["checks"][0]
+    assert (own["name"], own["status"]) == ("own account", "fail")
+    assert "Check that INSTAGRAM_APP_SECRET" in own["detail"]
+    assert "not-the-app-secret" not in json.dumps(report)
 
 
 @pytest.mark.usefixtures("credentials")
