@@ -83,8 +83,8 @@ def test_registry_routes_x_hosts_and_bare_usernames_to_x(url):
 
 
 def test_registry_rejects_hosts_without_a_provider():
-    with pytest.raises(UnsupportedPlatform, match="instagram.com are not supported"):
-        default_registry().resolve("https://www.instagram.com/example/")
+    with pytest.raises(UnsupportedPlatform, match="github.com are not supported. Supported platforms: X, Instagram."):
+        default_registry().resolve("https://github.com/example")
 
 
 def test_registry_routes_to_each_platform():
@@ -125,7 +125,7 @@ def test_unsupported_platform_is_a_bad_request(monkeypatch):
 
     monkeypatch.setattr(httpx, "get", unexpected_call)
     with TestClient(app) as client:
-        response = client.get("/focus", params={"url": "https://www.instagram.com/example/"})
+        response = client.get("/focus", params={"url": "https://github.com/example"})
     assert response.status_code == 400
     assert "not supported" in response.json()["detail"]
 
@@ -169,26 +169,39 @@ def test_x_unknown_user_in_a_200_response_is_not_found(monkeypatch):
 
 def test_readiness_reports_provider_status(monkeypatch):
     monkeypatch.setenv("TWEEPY_BEARER_TOKEN", "fixture-token")
+    monkeypatch.delenv("INSTAGRAM_ACCESS_TOKEN", raising=False)
+    monkeypatch.delenv("INSTAGRAM_BUSINESS_ACCOUNT_ID", raising=False)
     with TestClient(app) as client:
         response = client.get("/readyz")
     assert response.status_code == 200
     assert response.json() == {
         "status": "ready",
-        "providers": {"x": {
-            "display_name": "X",
-            "configured": True,
-            "issue": None,
-            "hosts": sorted(XProfileProvider.hosts),
-        }},
+        "providers": {
+            "x": {
+                "display_name": "X",
+                "configured": True,
+                "issue": None,
+                "hosts": sorted(XProfileProvider.hosts),
+            },
+            "instagram": {
+                "display_name": "Instagram",
+                "configured": False,
+                "issue": "INSTAGRAM_ACCESS_TOKEN and INSTAGRAM_BUSINESS_ACCOUNT_ID are missing.",
+                "hosts": ["instagram.com", "m.instagram.com", "www.instagram.com"],
+            },
+        },
     }
 
 
 def test_readiness_fails_when_no_provider_is_configured(monkeypatch):
-    monkeypatch.delenv("TWEEPY_BEARER_TOKEN", raising=False)
-    monkeypatch.delenv("BEARER_TOKEN", raising=False)
+    for name in ("TWEEPY_BEARER_TOKEN", "BEARER_TOKEN", "INSTAGRAM_ACCESS_TOKEN", "INSTAGRAM_BUSINESS_ACCOUNT_ID"):
+        monkeypatch.delenv(name, raising=False)
     with TestClient(app) as client:
         response = client.get("/readyz")
     assert response.status_code == 503
-    assert response.json()["detail"] == "Profile inspection is not configured: TWEEPY_BEARER_TOKEN is missing."
+    assert response.json()["detail"] == (
+        "Profile inspection is not configured: TWEEPY_BEARER_TOKEN is missing. "
+        "INSTAGRAM_ACCESS_TOKEN and INSTAGRAM_BUSINESS_ACCOUNT_ID are missing."
+    )
     assert response.json()["providers"]["x"]["configured"] is False
     assert response.json()["providers"]["x"]["issue"] == "TWEEPY_BEARER_TOKEN is missing."

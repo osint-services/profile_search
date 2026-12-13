@@ -5,6 +5,7 @@ from typing import Any, Iterable
 from urllib.parse import urlparse
 
 from .base import InvalidProfileURL, ProfileProvider, ProfileRef, UnsupportedPlatform
+from .instagram import InstagramProfileProvider
 from .x import XProfileProvider
 
 
@@ -57,4 +58,4 @@ class ProviderRegistry:
 
 
 def default_registry() -> ProviderRegistry:
-    return ProviderRegistry([XProfileProvider()], default_platform="x")
+    return ProviderRegistry([XProfileProvider(), InstagramProfileProvider()], default_platform="x")

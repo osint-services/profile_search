@@ -2,7 +2,7 @@
 
 `profile_search` looks up public profiles through one provider per platform. `GET /focus?url=...` sends the URL to the provider that owns its host. Every provider returns the same record shape and raises the same errors, so callers such as Whoisit never branch on the platform.
 
-The code lives in [`providers/`](../providers): the contract in `base.py`, routing in `registry.py`, and the X adapter in `x.py`.
+The code lives in [`providers/`](../providers): the contract in `base.py`, routing in `registry.py`, and the adapters in `x.py` and `instagram.py`.
 
 ## Provider interface
 
@@ -46,7 +46,7 @@ Every record has these keys, in this order. A provider sets a key to `null` when
 | `protected` | boolean or null | Whether the account is private or protected. |
 | `metrics` | object or null | Public counts as the platform names them, such as `followers_count`. |
 
-Platform-specific values follow the common keys, passed through `build_profile(extra=...)`. They may not replace a common key. X adds `entities`, `most_recent_tweet_id`, `pinned_tweet_id`, `verified_type` and `withheld`.
+Platform-specific values follow the common keys, passed through `build_profile(extra=...)`. They may not replace a common key. X adds `entities`, `most_recent_tweet_id`, `pinned_tweet_id`, `verified_type` and `withheld`. Instagram adds `account_type`; see the [Instagram provider](instagram-provider.md).
 
 ## Errors
 
