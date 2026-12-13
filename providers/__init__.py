@@ -14,11 +14,13 @@ from .base import (
     UnsupportedPlatform,
     build_profile,
 )
+from .instagram import InstagramProfileProvider
 from .registry import ProviderRegistry, default_registry
 from .x import XProfileProvider
 
 __all__ = [
     "COMMON_PROFILE_FIELDS",
+    "InstagramProfileProvider",
     "InvalidProfileURL",
     "InvalidProviderResponse",
     "ProfileLookupError",

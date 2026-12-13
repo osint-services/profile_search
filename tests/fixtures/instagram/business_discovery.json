@@ -1,0 +1,14 @@
+{
+  "business_discovery": {
+    "id": "17841400000000001",
+    "username": "fixture.studio",
+    "name": "Fixture Studio",
+    "biography": "Synthetic business account used in tests.",
+    "website": "https://example.com/",
+    "profile_picture_url": "https://example.com/avatar.jpg",
+    "followers_count": 1520,
+    "follows_count": 87,
+    "media_count": 42
+  },
+  "id": "17841400000000000"
+}
