@@ -10,6 +10,8 @@ osint-services/profile_search#5; see docs/instagram-provider.md.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
 import re
 from typing import Any
@@ -64,6 +66,9 @@ TOKEN_CODES = frozenset({102, 190})
 PERMISSION_CODES = frozenset({3, 10}) | frozenset(range(200, 300))
 NOT_FOUND_CODES = frozenset({110})
 NOT_FOUND_SUBCODES = frozenset({2207013})
+# Meta reports a missing or wrong appsecret_proof as a generic code 100
+# (invalid parameter) error, so it is recognised by its message.
+APPSECRET_PROOF_CODE = 100
 
 
 def access_token() -> str | None:
@@ -72,6 +77,15 @@ def access_token() -> str | None:
 
 def business_account_id() -> str | None:
     return os.getenv("INSTAGRAM_BUSINESS_ACCOUNT_ID") or None
+
+
+def app_secret() -> str | None:
+    return os.getenv("INSTAGRAM_APP_SECRET") or None
+
+
+def appsecret_proof(token: str, secret: str) -> str:
+    """The HMAC-SHA256 of the access token, keyed with the app secret, as Meta specifies."""
+    return hmac.new(secret.encode(), token.encode(), hashlib.sha256).hexdigest()
 
 
 def graph_api_version() -> str:
@@ -105,6 +119,15 @@ def error_for_response(response: httpx.Response) -> Exception:
     if response.status_code == 429 or code in RATE_LIMIT_CODES:
         return ProviderRateLimited(
             "The Instagram Graph API rate limit has been reached. Wait for the limit to reset and try again."
+        )
+    if code == APPSECRET_PROOF_CODE and "appsecret_proof" in str(error.get("message", "")).lower():
+        if app_secret():
+            return ProviderAccessRejected(
+                "Instagram rejected the appsecret_proof. Check that INSTAGRAM_APP_SECRET is the secret "
+                "of the Meta app that issued INSTAGRAM_ACCESS_TOKEN."
+            )
+        return ProviderAccessRejected(
+            "The Meta app requires appsecret_proof. Set INSTAGRAM_APP_SECRET to the app's secret."
         )
     if code in NOT_FOUND_CODES or subcode in NOT_FOUND_SUBCODES:
         return ProfileNotFound(NOT_FOUND)
@@ -173,15 +196,20 @@ class InstagramProfileProvider:
             raise ProviderNotConfigured(
                 "INSTAGRAM_BUSINESS_ACCOUNT_ID must be the numeric id of the app's Instagram professional account."
             )
+        token = access_token()
+        params = {
+            # The username is validated by USERNAME_PATTERN, so it cannot
+            # change the field expression.
+            "fields": f"business_discovery.username({ref.username}){{{DISCOVERY_FIELDS}}}",
+            "access_token": token,
+        }
+        secret = app_secret()
+        if secret:
+            params["appsecret_proof"] = appsecret_proof(token, secret)
         try:
             response = httpx.get(
                 f"https://graph.facebook.com/{graph_api_version()}/{account_id}",
-                params={
-                    # The username is validated by USERNAME_PATTERN, so it cannot
-                    # change the field expression.
-                    "fields": f"business_discovery.username({ref.username}){{{DISCOVERY_FIELDS}}}",
-                    "access_token": access_token(),
-                },
+                params=params,
                 timeout=self.timeout,
             )
         except httpx.RequestError as exc:

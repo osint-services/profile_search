@@ -26,8 +26,6 @@ Exit status is 0 when no check failed, 1 when one did, 2 on bad arguments.
 from __future__ import annotations
 
 import argparse
-import hashlib
-import hmac
 import json
 import os
 import re
@@ -104,7 +102,7 @@ class Graph:
     def proof(self, token: str) -> str | None:
         if not self.settings.app_secret:
             return None
-        return hmac.new(self.settings.app_secret.encode(), token.encode(), hashlib.sha256).hexdigest()
+        return instagram.appsecret_proof(token, self.settings.app_secret)
 
     def get(
         self,
@@ -214,13 +212,16 @@ def check_own_account(graph: Graph) -> tuple[Check, httpx.Response]:
     if response.is_success and str(body(response).get("id")) == graph.settings.account_id:
         return Check("own account", "pass", "The token can read the configured professional account.", data), response
     data.update(error_summary(response))
-    return Check(
-        "own account",
-        "fail",
+    detail = (
         "The token cannot read INSTAGRAM_BUSINESS_ACCOUNT_ID. Check that the id is the Instagram professional "
-        "account's id and that the token belongs to it.",
-        data,
-    ), response
+        "account's id and that the token belongs to it."
+    )
+    if response.is_error:
+        error = instagram.error_for_response(response)
+        # A token, appsecret_proof or rate-limit problem has its own, more precise fix.
+        if isinstance(error, (contract.ProviderAccessRejected, contract.ProviderRateLimited)):
+            detail = str(error)
+    return Check("own account", "fail", detail, data), response
 
 
 def check_discovery(graph: Graph, username: str) -> tuple[Check, httpx.Response]:
@@ -252,10 +253,15 @@ def check_adapter(settings: Settings, username: str, get: Callable[..., httpx.Re
         "INSTAGRAM_ACCESS_TOKEN": settings.token,
         "INSTAGRAM_BUSINESS_ACCOUNT_ID": settings.account_id,
         "INSTAGRAM_GRAPH_API_VERSION": settings.version,
+        "INSTAGRAM_APP_SECRET": settings.app_secret,
     }
     previous = {name: os.environ.get(name) for name in environment}
     original_get = httpx.get
-    os.environ.update(environment)
+    for name, value in environment.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
     httpx.get = get
     try:
         provider = instagram.InstagramProfileProvider()
@@ -322,10 +328,12 @@ def check_appsecret_proof(graph: Graph, username: str, without_proof_succeeded: 
     without = graph.discovery(username, with_proof=False)
     data = {"with_proof": with_proof.status_code, "without_proof": without.status_code}
     if with_proof.is_success and not without.is_success:
-        detail = "The app requires appsecret_proof. The adapter must add it before production use."
-        status = "fail"
+        detail = ("The app requires appsecret_proof. The adapter sends it when INSTAGRAM_APP_SECRET is set, "
+                  "so set it wherever the provider runs.")
+        status = "info"
     elif with_proof.is_success:
-        detail = "Calls succeed with and without appsecret_proof; adding it is optional hardening."
+        detail = ("Calls succeed with and without appsecret_proof. Setting INSTAGRAM_APP_SECRET makes the adapter "
+                  "send it; turn on \"Require App Secret\" in the Meta app to enforce it.")
         status = "info"
     else:
         detail = "Calls with appsecret_proof failed. Check INSTAGRAM_APP_SECRET."

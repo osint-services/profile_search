@@ -17,8 +17,11 @@ Use it only for accounts and purposes allowed by Meta's Platform Terms and your 
 | `INSTAGRAM_ACCESS_TOKEN` | Yes | Access token for the app's Instagram professional account, with the permissions business discovery needs. |
 | `INSTAGRAM_BUSINESS_ACCOUNT_ID` | Yes | Numeric Instagram user id of that professional account. |
 | `INSTAGRAM_GRAPH_API_VERSION` | No | Graph API version, such as `v23.0`. Defaults to `v23.0`. |
+| `INSTAGRAM_APP_SECRET` | No | Secret of the Meta app that issued the token. When set, every request carries `appsecret_proof`. Required if the app has "Require App Secret" turned on. |
 
 Access tokens expire. When one does, lookups return `502` asking for a new token.
+
+Setting `INSTAGRAM_APP_SECRET` is recommended. With the proof sent on every call and "Require App Secret" turned on in the Meta app's advanced settings, a leaked access token cannot be used without the secret. The secret itself is never sent: `appsecret_proof` is the HMAC-SHA256 of the access token, keyed with the app secret.
 
 ## Request
 
@@ -26,6 +29,7 @@ Access tokens expire. When one does, lookups return `502` asking for a new token
 GET https://graph.facebook.com/{version}/{INSTAGRAM_BUSINESS_ACCOUNT_ID}
     ?fields=business_discovery.username({username}){id,username,name,biography,website,profile_picture_url,followers_count,follows_count,media_count}
     &access_token=...
+    &appsecret_proof=...   (only when INSTAGRAM_APP_SECRET is set)
 ```
 
 The username is validated before the request: 1 to 30 letters, digits, periods and underscores, with no period at either end and no two periods in a row. Instagram pages such as `/p/...` and `/explore/...` are refused as profile URLs.
@@ -53,6 +57,7 @@ Business discovery does not return `location`, `profile_banner_url`, `created_at
 | HTTP 429, or error code `4`, `17`, `32` or `613` | `ProviderRateLimited` | 429 |
 | HTTP 401, or error code `102` or `190` (invalid or expired token) | `ProviderAccessRejected` | 502 |
 | HTTP 403, or error code `3`, `10` or `200`–`299` (missing permission) | `ProviderAccessRejected` | 502 |
+| Error code `100` whose message names `appsecret_proof` (proof missing or wrong) | `ProviderAccessRejected`, asking to set or check `INSTAGRAM_APP_SECRET` | 502 |
 | Any other error, or no response | `ProviderUnavailable` | 502 |
 | `INSTAGRAM_ACCESS_TOKEN` or `INSTAGRAM_BUSINESS_ACCOUNT_ID` missing, or the id is not numeric | `ProviderNotConfigured` | 503 |
 
@@ -60,7 +65,7 @@ Business discovery does not return `location`, `profile_banner_url`, `created_at
 
 - The Graph API version to pin, and whether `access_token` as a query parameter or an `Authorization` header is preferred.
 - The exact error code and subcode for personal or missing accounts.
-- Whether `appsecret_proof` should be required for the app.
+- Whether "Require App Secret" should be turned on for the app. The provider sends `appsecret_proof` when `INSTAGRAM_APP_SECRET` is set.
 - The permissions and app review the token needs, and the token's lifetime.
 - The business discovery rate limits.
 
@@ -71,7 +76,7 @@ Business discovery does not return `location`, `profile_banner_url`, `created_at
 ```bash
 export INSTAGRAM_ACCESS_TOKEN=...
 export INSTAGRAM_BUSINESS_ACCOUNT_ID=...
-export INSTAGRAM_APP_SECRET=...   # optional, to test appsecret_proof
+export INSTAGRAM_APP_SECRET=...   # optional; the script and the adapter send appsecret_proof when set
 python scripts/validate_instagram_access.py --business-username SOME_BUSINESS_ACCOUNT \
     --personal-username A_PERSONAL_TEST_ACCOUNT --report report.json
 ```
@@ -85,7 +90,7 @@ Run it from a checkout named `profile_search`, as for the tests. It exits with 0
 | graph api version | Meta serves the requested version (`--version`, or `INSTAGRAM_GRAPH_API_VERSION`, default `v23.0`). |
 | adapter lookup | `InstagramProvider.lookup` returns a profile through the real API. |
 | token in Authorization header | Informational: whether Meta also accepts the token as a bearer header. |
-| appsecret_proof | Informational unless the app requires the proof, which the provider does not send yet: then it fails. |
+| appsecret_proof | With `INSTAGRAM_APP_SECRET` set: calls with the proof succeed, and the report says whether the app also requires it. Fails if calls with the proof are refused. |
 | personal account | With `--personal-username`, the error maps to `ProfileNotFound`. |
 | missing account | A random unused username maps to `ProfileNotFound`. |
 | invalid token | A bad token maps to `ProviderAccessRejected`. |

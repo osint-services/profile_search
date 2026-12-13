@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import json
 import sys
 from pathlib import Path
@@ -25,6 +27,7 @@ def configure_instagram(monkeypatch):
     monkeypatch.setenv("INSTAGRAM_ACCESS_TOKEN", "fixture-instagram-token")
     monkeypatch.setenv("INSTAGRAM_BUSINESS_ACCOUNT_ID", "17841400000000000")
     monkeypatch.delenv("INSTAGRAM_GRAPH_API_VERSION", raising=False)
+    monkeypatch.delenv("INSTAGRAM_APP_SECRET", raising=False)
 
 
 def mock_graph(monkeypatch, handler):
@@ -78,6 +81,7 @@ def test_business_discovery_returns_a_normalized_profile(monkeypatch):
         assert request.url.host == "graph.facebook.com"
         assert request.url.path == "/v23.0/17841400000000000"
         assert request.url.params["access_token"] == "fixture-instagram-token"
+        assert "appsecret_proof" not in request.url.params
         fields = request.url.params["fields"]
         assert fields.startswith("business_discovery.username(fixture.studio){")
         assert {"biography", "followers_count", "media_count"} <= set(fields[fields.index("{") + 1:-1].split(","))
@@ -113,6 +117,39 @@ def test_graph_api_version_can_be_configured(monkeypatch):
     mock_graph(monkeypatch, graph)
     with TestClient(app) as client:
         assert client.get("/focus", params={"url": "https://instagram.com/fixture.studio"}).status_code == 200
+
+
+@pytest.mark.usefixtures("instagram_configured")
+def test_appsecret_proof_is_sent_when_the_app_secret_is_set(monkeypatch):
+    monkeypatch.setenv("INSTAGRAM_APP_SECRET", "fixture-app-secret")
+    expected = hmac.new(b"fixture-app-secret", b"fixture-instagram-token", hashlib.sha256).hexdigest()
+
+    def graph(request):
+        assert request.url.params["appsecret_proof"] == expected
+        assert "fixture-app-secret" not in str(request.url)
+        return httpx.Response(200, json=fixture("business_discovery.json"))
+
+    mock_graph(monkeypatch, graph)
+    with TestClient(app) as client:
+        assert client.get("/focus", params={"url": "https://www.instagram.com/fixture.studio/"}).status_code == 200
+
+
+@pytest.mark.parametrize("secret,message,summary", [
+    (None, "API calls from the server require an appsecret_proof argument", "Set INSTAGRAM_APP_SECRET"),
+    ("fixture-app-secret", "Invalid appsecret_proof provided in the API argument", "Check that INSTAGRAM_APP_SECRET"),
+])
+@pytest.mark.usefixtures("instagram_configured")
+def test_appsecret_proof_errors_are_actionable(monkeypatch, secret, message, summary):
+    if secret:
+        monkeypatch.setenv("INSTAGRAM_APP_SECRET", secret)
+    error = {"error": {"message": message, "type": "GraphMethodException", "code": 100, "fbtrace_id": "FIXTURE"}}
+    mock_graph(monkeypatch, lambda request: httpx.Response(400, json=error))
+    with TestClient(app) as client:
+        response = client.get("/focus", params={"url": "https://www.instagram.com/fixture.studio/"})
+    assert response.status_code == 502
+    detail = response.json()["detail"]
+    assert summary in detail
+    assert "fixture-app-secret" not in detail
 
 
 @pytest.mark.parametrize("http_status,name,expected,summary", [
