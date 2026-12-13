@@ -3,6 +3,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from .providers import ProfileLookupError, default_registry
 
@@ -33,9 +34,9 @@ def readyz():
     providers = registry.status()
     if not any(provider["configured"] for provider in providers.values()):
         issues = " ".join(provider["issue"] for provider in providers.values())
-        raise HTTPException(
+        return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Profile inspection is not configured: {issues}",
+            content={"detail": f"Profile inspection is not configured: {issues}", "providers": providers},
         )
     return {"status": "ready", "providers": providers}
 

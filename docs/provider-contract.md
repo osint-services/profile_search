@@ -72,9 +72,16 @@ Error messages are shown to people as is. They explain the corrective action and
 {
   "status": "ready",
   "providers": {
-    "x": {"display_name": "X", "configured": true, "issue": null}
+    "x": {
+      "display_name": "X",
+      "configured": true,
+      "issue": null,
+      "hosts": ["mobile.twitter.com", "mobile.x.com", "twitter.com", "www.twitter.com", "www.x.com", "x.com"]
+    }
   }
 }
 ```
 
-It returns `503` when no provider is configured, and its `detail` lists each provider's issue.
+`hosts` lets clients tell which profile URLs a provider can inspect before calling `/focus`.
+
+It returns `503` when no provider is configured. Its `detail` lists each provider's issue, and `providers` carries the same status map.

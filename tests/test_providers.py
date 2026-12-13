@@ -108,7 +108,12 @@ def test_registry_without_default_requires_a_host():
 def test_registry_reports_each_provider_status():
     registry = ProviderRegistry([FakeProvider(issue="EXAMPLE_TOKEN is missing.")])
     assert registry.status() == {
-        "example": {"display_name": "Example", "configured": False, "issue": "EXAMPLE_TOKEN is missing."},
+        "example": {
+            "display_name": "Example",
+            "configured": False,
+            "issue": "EXAMPLE_TOKEN is missing.",
+            "hosts": ["example.social"],
+        },
     }
 
 
@@ -169,7 +174,12 @@ def test_readiness_reports_provider_status(monkeypatch):
     assert response.status_code == 200
     assert response.json() == {
         "status": "ready",
-        "providers": {"x": {"display_name": "X", "configured": True, "issue": None}},
+        "providers": {"x": {
+            "display_name": "X",
+            "configured": True,
+            "issue": None,
+            "hosts": sorted(XProfileProvider.hosts),
+        }},
     }
 
 
@@ -180,3 +190,5 @@ def test_readiness_fails_when_no_provider_is_configured(monkeypatch):
         response = client.get("/readyz")
     assert response.status_code == 503
     assert response.json()["detail"] == "Profile inspection is not configured: TWEEPY_BEARER_TOKEN is missing."
+    assert response.json()["providers"]["x"]["configured"] is False
+    assert response.json()["providers"]["x"]["issue"] == "TWEEPY_BEARER_TOKEN is missing."

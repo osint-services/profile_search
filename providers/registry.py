@@ -51,6 +51,7 @@ class ProviderRegistry:
                 "display_name": provider.display_name,
                 "configured": issue is None,
                 "issue": issue,
+                "hosts": sorted(provider.hosts),
             }
         return statuses
 
