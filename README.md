@@ -1,6 +1,6 @@
 # profile_search
 
-`profile_search` is an OSINT microservice that searches the profile of a given URL and returns metadata found at that site from the [X API](https://docs.x.com/x-api/users/lookup/introduction).
+`profile_search` is an OSINT microservice that looks up the public profile at a given URL and returns its metadata. Each platform is served by a provider that follows the [social profile provider contract](docs/provider-contract.md). X profiles come from the [X API](https://docs.x.com/x-api/users/lookup/introduction).
 
 ## Requirements
 - Python 3.11 or higher
@@ -33,6 +33,6 @@ Example:
 curl "http://127.0.0.1:8000/focus?url=https://twitter.com/Twitter"
 ```
 
-The service returns JSON metadata for the profile found at the provided URL. `GET /healthz` reports liveness. `GET /readyz` checks whether a bearer token is configured and returns HTTP 503 when it is missing.
+The service returns a [normalized profile record](docs/provider-contract.md#profile-record) for the URL, including its `platform` and canonical `profile_url`. URLs on hosts that no provider owns return HTTP 400. `GET /healthz` reports liveness. `GET /readyz` reports each provider's configuration and returns HTTP 503 when no provider is configured.
 
 Provider failures are returned as actionable HTTP responses. For example, depleted X API credits return `402`, rate limiting returns `429`, invalid project access returns `502`, and a missing profile returns `404`. The response detail explains the corrective action without exposing credentials or raw provider internals.
