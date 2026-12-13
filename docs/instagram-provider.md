@@ -63,3 +63,33 @@ Business discovery does not return `location`, `profile_banner_url`, `created_at
 - Whether `appsecret_proof` should be required for the app.
 - The permissions and app review the token needs, and the token's lifetime.
 - The business discovery rate limits.
+
+## Validating access
+
+`scripts/validate_instagram_access.py` checks the points above, except permissions, app review and token lifetime, which are read from the app dashboard. It needs a token for an Instagram professional account you control, and it should only look up accounts you are authorized to look up. Requests go only to `graph.facebook.com`. The token and app secret are never printed or written to disk.
+
+```bash
+export INSTAGRAM_ACCESS_TOKEN=...
+export INSTAGRAM_BUSINESS_ACCOUNT_ID=...
+export INSTAGRAM_APP_SECRET=...   # optional, to test appsecret_proof
+python scripts/validate_instagram_access.py --business-username SOME_BUSINESS_ACCOUNT \
+    --personal-username A_PERSONAL_TEST_ACCOUNT --report report.json
+```
+
+Run it from a checkout named `profile_search`, as for the tests. It exits with 0 when no check failed, 1 when one did, and 2 on bad arguments or missing credentials.
+
+| Check | Passes when |
+| --- | --- |
+| own account | The token can read the configured account's id and username. |
+| business discovery | The lookup returns every field the provider requests. Extra fields are listed. |
+| graph api version | Meta serves the requested version (`--version`, or `INSTAGRAM_GRAPH_API_VERSION`, default `v23.0`). |
+| adapter lookup | `InstagramProvider.lookup` returns a profile through the real API. |
+| token in Authorization header | Informational: whether Meta also accepts the token as a bearer header. |
+| appsecret_proof | Informational unless the app requires the proof, which the provider does not send yet: then it fails. |
+| personal account | With `--personal-username`, the error maps to `ProfileNotFound`. |
+| missing account | A random unused username maps to `ProfileNotFound`. |
+| invalid token | A bad token maps to `ProviderAccessRejected`. |
+
+A failed mapping check reports the code and subcode Meta returned, so `providers/instagram.py` can be updated. The `x-app-usage` and `x-business-use-case-usage` headers are included in the report as a guide to rate limits.
+
+`--write-fixtures` overwrites the synthetic files in `tests/fixtures/instagram/` with the real responses, sanitized: usernames, names, text, URLs, ids and counts are replaced with the canonical fixture values, so the existing tests keep passing. Review the diff before committing it.
